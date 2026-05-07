@@ -1,0 +1,21 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:5432/cardano_starter
+      DISABLE_CRON_IN_API: "true"
+      NODE_ENV: development
+    restart: unless-stopped
+
+  cron:
+    build: .
+    command: ["node", ".build/cron.js"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:5432/cardano_starter
+      NODE_ENV: production
+    restart: unless-stopped

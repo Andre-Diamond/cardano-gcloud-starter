@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model BlockTip {
+  id        Int      @id @default(autoincrement())
+  hash      String   @unique
+  epochNo   Int
+  absSlot   BigInt
+  epochSlot Int
+  blockNo   Int
+  blockTime Int
+  syncedAt  DateTime @default(now())
+}
+
+model EpochInfo {
+  id             Int      @id @default(autoincrement())
+  epochNo        Int      @unique
+  outSum         BigInt
+  fees           BigInt
+  txCount        Int
+  blkCount       Int
+  startTime      DateTime
+  endTime        DateTime
+  firstBlockTime DateTime
+  lastBlockTime  DateTime
+  activeStake    BigInt?
+  syncedAt       DateTime @default(now())
+}

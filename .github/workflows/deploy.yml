@@ -1,0 +1,77 @@
+name: Deploy to GCP Cloud Run
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  IMAGE: ${{ secrets.GCP_ARTIFACT_REGISTRY }}/cardano-starter
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # Required for Workload Identity Federation
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ secrets.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - name: Build & push image
+        run: |
+          docker build -t $IMAGE:$GITHUB_SHA -t $IMAGE:latest .
+          docker push $IMAGE:$GITHUB_SHA
+          docker push $IMAGE:latest
+
+      - name: Deploy API service to Cloud Run
+        run: |
+          gcloud run deploy cardano-starter-api \
+            --image $IMAGE:$GITHUB_SHA \
+            --region ${{ secrets.GCP_REGION }} \
+            --platform managed \
+            --memory 512Mi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 5 \
+            --timeout 60s \
+            --add-cloudsql-instances ${{ secrets.CLOUD_SQL_INSTANCE }} \
+            --service-account ${{ secrets.GCP_SERVICE_ACCOUNT }} \
+            --set-env-vars DISABLE_CRON_IN_API=true,NODE_ENV=production \
+            --set-secrets DATABASE_URL=DATABASE_URL:latest,SERVER_API_KEY=SERVER_API_KEY:latest,KOIOS_API_KEY=KOIOS_API_KEY:latest \
+            --allow-unauthenticated
+
+      - name: Deploy Cron service to Cloud Run
+        run: |
+          gcloud run deploy cardano-starter-cron \
+            --image $IMAGE:$GITHUB_SHA \
+            --region ${{ secrets.GCP_REGION }} \
+            --platform managed \
+            --command node \
+            --args .build/cron.js \
+            --memory 256Mi \
+            --cpu 1 \
+            --min-instances 1 \
+            --max-instances 1 \
+            --no-allow-unauthenticated \
+            --add-cloudsql-instances ${{ secrets.CLOUD_SQL_INSTANCE }} \
+            --service-account ${{ secrets.GCP_SERVICE_ACCOUNT }} \
+            --set-env-vars NODE_ENV=production \
+            --set-secrets DATABASE_URL=DATABASE_URL:latest,KOIOS_API_KEY=KOIOS_API_KEY:latest
+
+      - name: Run DB migrations
+        run: |
+          echo "Run 'npx prisma migrate deploy' manually or via a Cloud Run Job on first deploy"
